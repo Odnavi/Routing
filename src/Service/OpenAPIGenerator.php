@@ -7,7 +7,15 @@ use ReflectionParameter;
 
 class OpenAPIGenerator
 {
-    public static function generate(): array
+    /**
+     * Собирает OpenAPI-спеку по текущей карте маршрутов.
+     *
+     * @param string|null $title Заголовок спеки; вызывающий подставляет своё
+     *                           имя сервиса — генератор его не выдумывает.
+     *
+     * @return array Спека в формате OpenAPI 3.0.
+     */
+    public static function generate(?string $title = null): array
     {
         $routes = RouteFactory::getAllRoutes();
         
@@ -89,9 +97,9 @@ class OpenAPIGenerator
         return [
             'openapi' => '3.0.0',
             'info' => [
-                'title' => 'Money API',
+                'title' => ucfirst($title ?? 'Odnavi') . ' API',
                 'version' => '1.0.0',
-                'description' => 'API для управления личными финансами',
+                'description' => 'Зарегистрированные маршруты.',
             ],
             'servers' => [
                 [
@@ -207,6 +215,7 @@ class OpenAPIGenerator
             return is_string($dtoClass)
                 && class_exists($dtoClass)
                 && method_exists($dtoClass, 'fromEntity')
+                && method_exists($dtoClass, 'schema')
                     ? $dtoClass
                     : null;
         } catch (\ReflectionException) {

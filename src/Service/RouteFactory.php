@@ -15,21 +15,35 @@ final class RouteFactory
     /** @var Route[] $routes */
     private static array $routes = [];
 
-    /** @var string[] неймспейсы, в которых искать классы с роутами */
+    /**
+     * Неймспейсы, в которых искать классы с роутами.
+     *
+     * Что сюда попадёт — решает тот, кто вызывает registerNamespace(): роутинг
+     * сканирует ровно зарегистрированное и ничего не знает о том, из скольких
+     * приложений эти неймспейсы пришли.
+     *
+     * @var string[]
+     */
     private static array $namespaces = [];
 
     /**
      * Регистрирует неймспейс, классы которого нужно просканировать на роуты.
+     *
+     * @param string $namespace Неймспейс с контроллерами.
      */
     public static function registerNamespace(string $namespace): void
     {
         self::$namespaces[] = $namespace;
     }
 
+    /**
+     * Собирает карту маршрутов.
+     */
     public static function load(): void
     {
-        $cache  = CacheRegistry::get();
-        $cached = $cache->get('route_map');
+        $cache    = CacheRegistry::get();
+        $cacheKey = self::cacheKey();
+        $cached   = $cache->get($cacheKey);
         // Кэш валиден, только если это массив настоящих Route. После переезда
         // класса (например, Core\Attribute\Route → Routing\Attribute\Route)
         // старый сериализованный кэш разворачивается в __PHP_Incomplete_Class —
@@ -81,7 +95,49 @@ final class RouteFactory
             }, static fn(string $class): bool => str_ends_with($class, 'Controller'));
         }
 
-        $cache->set('route_map', self::$routes);
+        // Пустая карта — почти всегда неоптимизированный автолоадер: ClassScanner
+        // ходит по getClassMap(), и без `composer dump-autoload -o` там пусто.
+        // Кэшировать такое нельзя: приложение залипло бы в сплошном 404.
+        self::$routes && $cache->set($cacheKey, self::$routes, self::cacheTtl());
+    }
+
+    /**
+     * Ключ кэша карты маршрутов.
+     *
+     * Ключ один на процесс: разводить карты разных хостов друг от друга —
+     * задача самого кэша (у клиента задан префикс), а не роутинга.
+     *
+     * @return string Ключ в кэше.
+     */
+    private static function cacheKey(): string
+    {
+        return 'route_map';
+    }
+
+    /**
+     * Время жизни кэша карты маршрутов.
+     *
+     * Бессрочный кэш — главный источник «маршрут не найден» после деплоя новых
+     * ручек: карта в Redis не протухает сама, и о ней просто забывают. TTL
+     * ограничивает такую поломку минутами; пересборка стоит одного сканирования
+     * classmap. Настраивается `ROUTE_CACHE_TTL` (0 — снова бессрочно).
+     *
+     * @return ?int Секунды либо null (без ограничения).
+     */
+    private static function cacheTtl(): ?int
+    {
+        $ttl = getenv('ROUTE_CACHE_TTL');
+        $ttl = $ttl === false ? 300 : (int) $ttl;
+
+        return $ttl > 0 ? $ttl : null;
+    }
+
+    /**
+     * Сбрасывает кэш карты маршрутов.
+     */
+    public static function dropCache(): void
+    {
+        CacheRegistry::get()->delete(self::cacheKey());
     }
 
     /**
@@ -125,6 +181,7 @@ final class RouteFactory
         $requestMethod = $request->getMethod();
 
         Profiler::startTimer('search route');
+
         self::load();
 
         $found = null;
@@ -147,6 +204,30 @@ final class RouteFactory
 
         Profiler::stopTimer();
         return $found;
+    }
+
+    /**
+     * HTTP-методы, зарегистрированные на указанный путь.
+     *
+     * Нужно для диагностики 404: отличает «пути нет в карте» от «путь есть,
+     * но не тем методом».
+     *
+     * @param string $path Путь запроса.
+     *
+     * @return string[] Методы всех маршрутов, чей шаблон совпал с путём.
+     */
+    public static function methodsForPath(string $path): array
+    {
+        $methods = [];
+        foreach (self::$routes as $route) {
+            $pattern = $route->getPattern();
+
+            if ($pattern === $path || self::isPathMatch($path, $pattern, $route->getRequirements())) {
+                $methods = [...$methods, ...$route->getMethods()];
+            }
+        }
+
+        return array_values(array_unique($methods));
     }
 
     private static function getRoutes(): array

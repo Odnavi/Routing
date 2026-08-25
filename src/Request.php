@@ -50,6 +50,16 @@ class Request
     }
 
     /**
+     * Хост запроса без порта, в нижнем регистре (например, money.dev.example.ru).
+     */
+    public function getHost(): string
+    {
+        $host = (string) $this->headers->get('Host');
+
+        return strtolower(strstr($host, ':', true) ?: $host);
+    }
+
+    /**
      * Путь запроса без query-строки (например, /v1/accounts).
      */
     public function getPathInfo(): string
