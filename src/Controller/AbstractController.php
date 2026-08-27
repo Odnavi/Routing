@@ -4,7 +4,6 @@ namespace Odnavi\Routing\Controller;
 
 use Odnavi\Routing\JsonResponse;
 use Odnavi\Core\Contract\{Entity, EntityCollection, Repository};
-use Odnavi\Core\DbRegistry;
 use Odnavi\Core\RepositoryRegistry;
 use Odnavi\Core\Util\StringUtil;
 use Odnavi\Routing\Request;
@@ -185,7 +184,7 @@ abstract class AbstractController implements ResourceAware
         $entity = new $this->entityClass();
         $this->fillEntity($entity, $this->inputFields($request));
 
-        DbRegistry::get()->transactional(function () use ($entity, $request) {
+        $this->repo->transactional(function () use ($entity, $request) {
             $this->callHook($this->route?->getHookBefore(), $entity, $request);
             if (!$this->repo->create($entity)) {
                 throw new \RuntimeException('Не удалось создать сущность.');
@@ -206,7 +205,7 @@ abstract class AbstractController implements ResourceAware
         $old    = clone $entity;
         $this->fillEntity($entity, $this->inputFields($request));
 
-        DbRegistry::get()->transactional(function () use ($entity, $request, $old) {
+        $this->repo->transactional(function () use ($entity, $request, $old) {
             $this->callHook($this->route?->getHookBefore(), $entity, $request, $old);
             if (!$this->repo->update($entity)) {
                 throw new \RuntimeException('Не удалось обновить сущность.');
@@ -226,7 +225,7 @@ abstract class AbstractController implements ResourceAware
     {
         $entity = $this->repo->find($id);
 
-        DbRegistry::get()->transactional(function () use ($entity, $request) {
+        $this->repo->transactional(function () use ($entity, $request) {
             $this->callHook($this->route?->getHookBefore(), $entity, $request);
             if (!$this->repo->delete($entity)) {
                 throw new \RuntimeException('Не удалось удалить сущность.');
